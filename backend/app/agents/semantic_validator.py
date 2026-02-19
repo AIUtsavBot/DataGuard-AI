@@ -75,7 +75,7 @@ class SemanticValidatorAgent:
         if use_llm and api_key:
             try:
                 from langchain_openai import ChatOpenAI
-                from langchain.prompts import PromptTemplate
+                from langchain_core.prompts import PromptTemplate
                 
                 self.llm = ChatOpenAI(
                     model="gpt-4",
@@ -94,7 +94,7 @@ class SemanticValidatorAgent:
     
     def _create_prompt_template(self):
         """Create prompt template for LLM validation."""
-        from langchain.prompts import PromptTemplate
+        from langchain_core.prompts import PromptTemplate
         
         template = """You are a data quality expert for a {domain} company.
 

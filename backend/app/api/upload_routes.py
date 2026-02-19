@@ -5,6 +5,7 @@ from werkzeug.utils import secure_filename
 from app.api import api_bp
 from app import db
 from app.models import ValidationRun, ValidationStatus
+from app.services.validation_orchestrator import run_validation
 import pandas as pd
 
 
@@ -16,10 +17,10 @@ def allowed_file(filename):
 
 @api_bp.route('/upload', methods=['POST'])
 def upload_file():
-    """Upload a dataset file for validation.
+    """Upload a dataset file and automatically run validation.
     
     Expected: multipart/form-data with 'file' field
-    Returns: validation_run_id and basic info
+    Returns: validation_run_id, results, and status
     """
     if 'file' not in request.files:
         return jsonify({'error': 'No file part in request'}), 400
@@ -70,13 +71,43 @@ def upload_file():
         db.session.add(validation_run)
         db.session.commit()
         
-        return jsonify({
-            'validation_id': validation_run.id,
-            'dataset_name': validation_run.dataset_name,
-            'total_records': validation_run.total_records,
-            'status': validation_run.status.value,
-            'message': 'File uploaded successfully'
-        }), 201
+        # Auto-trigger validation pipeline
+        try:
+            validation_run.status = ValidationStatus.RUNNING
+            db.session.commit()
+            
+            result = run_validation(validation_run)
+            
+            validation_run.status = ValidationStatus.COMPLETED
+            validation_run.overall_passed = result.get('overall_passed', False)
+            validation_run.quality_score = result.get('quality_score')
+            validation_run.schema_results = result.get('schema', {})
+            validation_run.drift_results = result.get('drift', {})
+            validation_run.semantic_results = result.get('semantic', {})
+            validation_run.repair_results = result.get('repair', {})
+            validation_run.quality_results = result.get('quality', {})
+            db.session.commit()
+            
+            return jsonify({
+                'validation_id': validation_run.id,
+                'dataset_name': validation_run.dataset_name,
+                'total_records': validation_run.total_records,
+                'status': 'completed',
+                'quality_score': validation_run.quality_score,
+                'message': 'File uploaded and validated successfully'
+            }), 201
+            
+        except Exception as val_error:
+            validation_run.status = ValidationStatus.FAILED
+            db.session.commit()
+            # Still return 201 since file was uploaded, but note validation failed
+            return jsonify({
+                'validation_id': validation_run.id,
+                'dataset_name': validation_run.dataset_name,
+                'total_records': validation_run.total_records,
+                'status': 'failed',
+                'message': f'File uploaded but validation failed: {str(val_error)}'
+            }), 201
         
     except Exception as e:
         db.session.rollback()

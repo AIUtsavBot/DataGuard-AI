@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Box,
@@ -9,6 +9,9 @@ import {
     Button,
     Paper,
     LinearProgress,
+    Stepper,
+    Step,
+    StepLabel,
 } from '@mui/material';
 import {
     CloudUpload,
@@ -17,6 +20,7 @@ import {
     AutoAwesome,
     Build,
     TrendingUp,
+    CheckCircle,
 } from '@mui/icons-material';
 import FileUploadComponent from '../components/FileUpload/FileUpload';
 
@@ -53,12 +57,56 @@ const features = [
     },
 ];
 
+const pipelineSteps = [
+    'Uploading File',
+    'Schema Guardian',
+    'Drift Detector',
+    'Semantic Validator',
+    'Auto-Repair',
+    'Quality Scorer',
+];
+
 function HomePage() {
     const navigate = useNavigate();
     const [uploading, setUploading] = useState(false);
+    const [activeStep, setActiveStep] = useState(0);
+    const [stepInterval, setStepIntervalId] = useState(null);
+
+    // Simulate step progression during the upload+validate call
+    const startStepProgress = () => {
+        setActiveStep(0);
+        setUploading(true);
+        let step = 0;
+        const interval = setInterval(() => {
+            step++;
+            if (step < pipelineSteps.length) {
+                setActiveStep(step);
+            }
+        }, 1500); // Advance steps every 1.5s
+        setStepIntervalId(interval);
+    };
+
+    const stopStepProgress = () => {
+        if (stepInterval) {
+            clearInterval(stepInterval);
+            setStepIntervalId(null);
+        }
+        setActiveStep(pipelineSteps.length); // Show all complete
+    };
 
     const handleUploadSuccess = (result) => {
-        navigate(`/validations/${result.validation_id}`);
+        stopStepProgress();
+        // Small delay to show the completed state before navigating
+        setTimeout(() => {
+            setUploading(false);
+            navigate(`/validations/${result.validation_id}`);
+        }, 800);
+    };
+
+    const handleUploadEnd = () => {
+        // Only called on error; on success handleUploadSuccess handles it
+        stopStepProgress();
+        setTimeout(() => setUploading(false), 500);
     };
 
     return (
@@ -87,12 +135,45 @@ function HomePage() {
 
                 {/* Upload Section */}
                 <Box sx={{ mt: 4 }}>
-                    <FileUploadComponent
-                        onUploadSuccess={handleUploadSuccess}
-                        onUploadStart={() => setUploading(true)}
-                        onUploadEnd={() => setUploading(false)}
-                    />
-                    {uploading && <LinearProgress sx={{ mt: 2 }} />}
+                    {!uploading ? (
+                        <FileUploadComponent
+                            onUploadSuccess={handleUploadSuccess}
+                            onUploadStart={startStepProgress}
+                            onUploadEnd={handleUploadEnd}
+                        />
+                    ) : (
+                        <Paper sx={{ p: 4, borderRadius: 2, bgcolor: 'rgba(255,255,255,0.12)' }} elevation={0}>
+                            <Typography variant="h6" gutterBottom sx={{ color: 'white', mb: 3 }}>
+                                🔄 Processing Your Dataset...
+                            </Typography>
+                            <Stepper activeStep={activeStep} alternativeLabel sx={{
+                                '& .MuiStepLabel-label': { color: 'rgba(255,255,255,0.7)', fontSize: '0.75rem' },
+                                '& .MuiStepLabel-label.Mui-active': { color: 'white', fontWeight: 600 },
+                                '& .MuiStepLabel-label.Mui-completed': { color: 'rgba(255,255,255,0.9)' },
+                                '& .MuiStepIcon-root': { color: 'rgba(255,255,255,0.3)' },
+                                '& .MuiStepIcon-root.Mui-active': { color: 'white' },
+                                '& .MuiStepIcon-root.Mui-completed': { color: '#66bb6a' },
+                            }}>
+                                {pipelineSteps.map((label) => (
+                                    <Step key={label}>
+                                        <StepLabel>{label}</StepLabel>
+                                    </Step>
+                                ))}
+                            </Stepper>
+                            <LinearProgress
+                                sx={{
+                                    mt: 3,
+                                    height: 6,
+                                    borderRadius: 3,
+                                    bgcolor: 'rgba(255,255,255,0.15)',
+                                    '& .MuiLinearProgress-bar': { bgcolor: 'white' },
+                                }}
+                            />
+                            <Typography variant="body2" sx={{ mt: 2, color: 'rgba(255,255,255,0.8)', textAlign: 'center' }}>
+                                Running 5 AI agents on your data — this may take a moment for large datasets
+                            </Typography>
+                        </Paper>
+                    )}
                 </Box>
             </Paper>
 
@@ -186,3 +267,4 @@ function HomePage() {
 }
 
 export default HomePage;
+

@@ -15,6 +15,7 @@ import {
     Button,
     CircularProgress,
     Alert,
+    Tooltip,
 } from '@mui/material';
 import {
     Visibility,
@@ -24,6 +25,8 @@ import {
     Error,
     HourglassEmpty,
     Cancel,
+    PlayArrow,
+    Replay,
 } from '@mui/icons-material';
 import { apiService } from '../services/api';
 import { formatDistanceToNow } from 'date-fns';
@@ -47,6 +50,7 @@ function ValidationPage() {
     const [validations, setValidations] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+    const [runningIds, setRunningIds] = useState(new Set());
 
     const fetchValidations = async () => {
         try {
@@ -77,6 +81,23 @@ function ValidationPage() {
             fetchValidations();
         } catch (err) {
             alert('Failed to delete: ' + err.message);
+        }
+    };
+
+    const handleRunValidation = async (id, event) => {
+        event.stopPropagation();
+        try {
+            setRunningIds(prev => new Set([...prev, id]));
+            await apiService.startValidation(id);
+            await fetchValidations();
+        } catch (err) {
+            alert('Validation failed: ' + (err.response?.data?.error || err.message));
+        } finally {
+            setRunningIds(prev => {
+                const next = new Set(prev);
+                next.delete(id);
+                return next;
+            });
         }
     };
 
@@ -147,85 +168,106 @@ function ValidationPage() {
                             </TableRow>
                         </TableHead>
                         <TableBody>
-                            {validations.map((validation) => (
-                                <TableRow
-                                    key={validation.id}
-                                    hover
-                                    sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
-                                    onClick={() => handleViewDetails(validation.id)}
-                                >
-                                    <TableCell>
-                                        <Typography variant="body1" sx={{ fontWeight: 500 }}>
-                                            {validation.dataset_name}
-                                        </Typography>
-                                    </TableCell>
-                                    <TableCell>
-                                        <Typography variant="body2">
-                                            {validation.total_records?.toLocaleString() || 0}
-                                        </Typography>
-                                    </TableCell>
-                                    <TableCell>
-                                        <Chip
-                                            icon={statusIcons[validation.status]}
-                                            label={validation.status}
-                                            color={statusColors[validation.status]}
-                                            size="small"
-                                            sx={{ textTransform: 'capitalize' }}
-                                        />
-                                    </TableCell>
-                                    <TableCell>
-                                        {validation.quality_score !== null && validation.quality_score !== undefined ? (
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                <Typography
-                                                    variant="body2"
-                                                    sx={{
-                                                        fontWeight: 600,
-                                                        color: validation.quality_score >= 75 ? 'success.main' :
-                                                            validation.quality_score >= 60 ? 'warning.main' : 'error.main'
+                            {validations.map((validation) => {
+                                const isPendingOrFailed = validation.status === 'pending' || validation.status === 'failed';
+                                const isRunning = runningIds.has(validation.id);
+
+                                return (
+                                    <TableRow
+                                        key={validation.id}
+                                        hover
+                                        sx={{ cursor: 'pointer', '&:hover': { bgcolor: 'action.hover' } }}
+                                        onClick={() => handleViewDetails(validation.id)}
+                                    >
+                                        <TableCell>
+                                            <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                                                {validation.dataset_name}
+                                            </Typography>
+                                        </TableCell>
+                                        <TableCell>
+                                            <Typography variant="body2">
+                                                {validation.total_records?.toLocaleString() || 0}
+                                            </Typography>
+                                        </TableCell>
+                                        <TableCell>
+                                            <Chip
+                                                icon={isRunning ? <CircularProgress size={16} /> : statusIcons[validation.status]}
+                                                label={isRunning ? 'running' : validation.status}
+                                                color={isRunning ? 'info' : statusColors[validation.status]}
+                                                size="small"
+                                                sx={{ textTransform: 'capitalize' }}
+                                            />
+                                        </TableCell>
+                                        <TableCell>
+                                            {validation.quality_score !== null && validation.quality_score !== undefined ? (
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <Typography
+                                                        variant="body2"
+                                                        sx={{
+                                                            fontWeight: 600,
+                                                            color: validation.quality_score >= 75 ? 'success.main' :
+                                                                validation.quality_score >= 60 ? 'warning.main' : 'error.main'
+                                                        }}
+                                                    >
+                                                        {validation.quality_score.toFixed(1)}
+                                                    </Typography>
+                                                    {validation.overall_passed ? (
+                                                        <CheckCircle fontSize="small" color="success" />
+                                                    ) : (
+                                                        <Cancel fontSize="small" color="error" />
+                                                    )}
+                                                </Box>
+                                            ) : (
+                                                <Typography variant="body2" color="text.secondary">
+                                                    -
+                                                </Typography>
+                                            )}
+                                        </TableCell>
+                                        <TableCell>
+                                            <Typography variant="body2" color="text.secondary">
+                                                {validation.created_at
+                                                    ? formatDistanceToNow(new Date(validation.created_at), { addSuffix: true })
+                                                    : '-'}
+                                            </Typography>
+                                        </TableCell>
+                                        <TableCell align="right">
+                                            {isPendingOrFailed && (
+                                                <Tooltip title={validation.status === 'failed' ? 'Retry Validation' : 'Run Validation'}>
+                                                    <IconButton
+                                                        size="small"
+                                                        color="warning"
+                                                        onClick={(e) => handleRunValidation(validation.id, e)}
+                                                        disabled={isRunning}
+                                                    >
+                                                        {isRunning ? <CircularProgress size={18} /> : (validation.status === 'failed' ? <Replay /> : <PlayArrow />)}
+                                                    </IconButton>
+                                                </Tooltip>
+                                            )}
+                                            <Tooltip title="View Details">
+                                                <IconButton
+                                                    size="small"
+                                                    color="primary"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleViewDetails(validation.id);
                                                     }}
                                                 >
-                                                    {validation.quality_score.toFixed(1)}
-                                                </Typography>
-                                                {validation.overall_passed ? (
-                                                    <CheckCircle fontSize="small" color="success" />
-                                                ) : (
-                                                    <Cancel fontSize="small" color="error" />
-                                                )}
-                                            </Box>
-                                        ) : (
-                                            <Typography variant="body2" color="text.secondary">
-                                                -
-                                            </Typography>
-                                        )}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Typography variant="body2" color="text.secondary">
-                                            {validation.created_at
-                                                ? formatDistanceToNow(new Date(validation.created_at), { addSuffix: true })
-                                                : '-'}
-                                        </Typography>
-                                    </TableCell>
-                                    <TableCell align="right">
-                                        <IconButton
-                                            size="small"
-                                            color="primary"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                handleViewDetails(validation.id);
-                                            }}
-                                        >
-                                            <Visibility />
-                                        </IconButton>
-                                        <IconButton
-                                            size="small"
-                                            color="error"
-                                            onClick={(e) => handleDelete(validation.id, e)}
-                                        >
-                                            <Delete />
-                                        </IconButton>
-                                    </TableCell>
-                                </TableRow>
-                            ))}
+                                                    <Visibility />
+                                                </IconButton>
+                                            </Tooltip>
+                                            <Tooltip title="Delete">
+                                                <IconButton
+                                                    size="small"
+                                                    color="error"
+                                                    onClick={(e) => handleDelete(validation.id, e)}
+                                                >
+                                                    <Delete />
+                                                </IconButton>
+                                            </Tooltip>
+                                        </TableCell>
+                                    </TableRow>
+                                );
+                            })}
                         </TableBody>
                     </Table>
                 </TableContainer>
@@ -235,3 +277,4 @@ function ValidationPage() {
 }
 
 export default ValidationPage;
+

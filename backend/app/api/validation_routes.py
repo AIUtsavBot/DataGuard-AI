@@ -24,7 +24,7 @@ def start_validation(validation_id):
         return jsonify({'error': 'Validation run not found'}), 404
     
     if validation_run.status == ValidationStatus.RUNNING:
-        return jsonify({'error': 'Validation already running'}), 400
+        return jsonify({'error': 'Validation already in progress'}), 400
     
     try:
         # Update status to running
