@@ -41,6 +41,10 @@ class ValidationRun(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     
+    # Drift Baseline Management
+    is_baseline = db.Column(db.Boolean, default=False)
+    schema_signature = db.Column(db.String(500), index=True)  # Hash of sorted column names
+    
     # Relationships
     schema_snapshots = db.relationship('SchemaSnapshot', backref='validation_run', lazy=True, cascade='all, delete-orphan')
     alerts = db.relationship('Alert', backref='validation_run', lazy=True, cascade='all, delete-orphan')
@@ -60,6 +64,9 @@ class ValidationRun(db.Model):
             'semantic_results': self.semantic_results,
             'repair_results': self.repair_results,
             'quality_results': self.quality_results,
+            'repaired_file_path': self.repaired_file_path,
+            'is_baseline': self.is_baseline,
+            'schema_signature': self.schema_signature,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }

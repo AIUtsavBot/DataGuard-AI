@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import random
+import re
 
 
 @dataclass
@@ -78,7 +79,7 @@ class SemanticValidatorAgent:
                 from langchain_core.prompts import PromptTemplate
                 
                 self.llm = ChatOpenAI(
-                    model="gpt-4",
+                    model="gpt-4o-mini",
                     temperature=0,
                     api_key=api_key
                 )
@@ -184,7 +185,12 @@ IMPORTANT:
         )
         
         # Call LLM
-        response = self.llm.predict(prompt)
+        try:
+            response = self.llm.invoke(prompt).content
+        except Exception as e:
+            print(f"LLM call failed: {e}. Falling back to rules.")
+            self.llm_enabled = False
+            return self._validate_with_rules(record, schema, historical_stats)
         
         # Parse result manually
         try:
@@ -273,6 +279,32 @@ IMPORTANT:
                         explanation=f'Field contains placeholder value: "{value}"',
                         confidence=0.95,
                         suggested_action='Replace with actual value or mark as NULL'
+                    ))
+            
+            # Rule 3: Check for Email format if field name suggests email
+            if isinstance(value, str) and 'email' in field.lower():
+                email_regex = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+                if not re.match(email_regex, value):
+                    issues.append(ValidationIssue(
+                        field=field,
+                        severity='high',
+                        issue_type='invalid_format',
+                        explanation=f'Invalid email format: "{value}"',
+                        confidence=0.9,
+                        suggested_action='Correct email format'
+                    ))
+
+            # Rule 4: Check for Negative Values in likely positive fields
+            if isinstance(value, (int, float)) and value < 0:
+                positive_fields = ['age', 'price', 'cost', 'count', 'quantity', 'amount', 'score', 'rate']
+                if any(x in field.lower() for x in positive_fields):
+                    issues.append(ValidationIssue(
+                        field=field,
+                        severity='high',
+                        issue_type='implausible_value',
+                        explanation=f'Negative value ({value}) found in likely positive field "{field}"',
+                        confidence=0.85,
+                        suggested_action='Verify if negative values are allowed'
                     ))
         
         is_valid = len([i for i in issues if i.severity in ['high', 'critical']]) == 0

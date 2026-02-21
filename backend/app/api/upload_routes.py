@@ -76,7 +76,41 @@ def upload_file():
             validation_run.status = ValidationStatus.RUNNING
             db.session.commit()
             
-            result = run_validation(validation_run)
+            # Generate schema signature (sorted column names)
+            import hashlib
+            columns = sorted(df.columns.tolist())
+            schema_signature = hashlib.md5(','.join(columns).encode()).hexdigest()
+            validation_run.schema_signature = schema_signature
+            
+            # Check for existing baseline with same signature
+            baseline_run = ValidationRun.query.filter_by(
+                schema_signature=schema_signature,
+                is_baseline=True
+            ).order_by(ValidationRun.created_at.desc()).first()
+            
+            baseline_path = None
+            
+            if baseline_run:
+                # Use existing baseline
+                baseline_path = baseline_run.original_file_path
+                print(f"Using dynamic baseline from run {baseline_run.id}: {baseline_path}")
+            else:
+                # No baseline exists, mark this as baseline
+                validation_run.is_baseline = True
+                print(f"No baseline found. Marking current run {validation_run.id} as baseline.")
+                
+            # Fallback to manual file for testing if present (overrides dynamic)
+            manual_baseline = os.path.join(upload_folder, 'drift_baseline.csv')
+            if os.path.exists(manual_baseline) and filename != 'drift_baseline.csv':
+                 # Only override if we didn't find a dynamic one, OR if user specifically wants to test with manual file
+                 # For now, let's let dynamic take precedence if found, otherwise manual
+                 if not baseline_path:
+                     baseline_path = manual_baseline
+                     print(f"Using manual test baseline: {baseline_path}")
+            
+            db.session.commit()
+            
+            result = run_validation(validation_run, baseline_path=baseline_path)
             
             validation_run.status = ValidationStatus.COMPLETED
             validation_run.overall_passed = result.get('overall_passed', False)
@@ -123,3 +157,35 @@ def get_upload_info(validation_id):
         return jsonify({'error': 'Validation run not found'}), 404
     
     return jsonify(validation_run.to_dict()), 200
+
+@api_bp.route('/download/<validation_id>/<file_type>', methods=['GET'])
+def download_dataset(validation_id, file_type):
+    """Download original or repaired dataset.
+    
+    Args:
+        validation_id: ID of validation run
+        file_type: 'original' or 'repaired'
+    """
+    validation_run = ValidationRun.query.get(validation_id)
+    
+    if not validation_run:
+        return jsonify({'error': 'Validation run not found'}), 404
+        
+    if file_type == 'repaired':
+        if not validation_run.repaired_file_path:
+            return jsonify({'error': 'No repaired file available'}), 404
+        file_path = validation_run.repaired_file_path
+        filename = f"repaired_{validation_run.dataset_name}"
+    else:
+        file_path = validation_run.original_file_path
+        filename = validation_run.dataset_name
+        
+    if not os.path.exists(file_path):
+        return jsonify({'error': 'File not found on server'}), 404
+        
+    from flask import send_file
+    return send_file(
+        file_path,
+        as_attachment=True,
+        download_name=filename
+    )

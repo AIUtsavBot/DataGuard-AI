@@ -42,7 +42,10 @@ def test_semantic_llm_mock(clean_df):
     agent.prompt_template.format.return_value = "Mock Prompt"
     
     agent.llm_enabled = True  # Force enable to bypass import errors in environment
-    agent.llm.predict.return_value = '''
+    
+    # Mock the response object
+    mock_response = MagicMock()
+    mock_response.content = '''
     {
         "record_id": "1",
         "is_valid": false,
@@ -60,6 +63,7 @@ def test_semantic_llm_mock(clean_df):
         "reasoning": "Test reasoning"
     }
     '''
+    agent.llm.invoke.return_value = mock_response
     
     record = {'id': 1, 'email': 'bad-email'}
     result = agent.validate_record(record, {}, [], {})
@@ -67,3 +71,28 @@ def test_semantic_llm_mock(clean_df):
     assert result.is_valid is False
     assert len(result.issues) == 1
     assert result.issues[0].field == 'email'
+
+def test_semantic_llm_fallback(clean_df):
+    """Test fallback to rules when LLM fails."""
+    agent = SemanticValidatorAgent(use_llm=True, api_key="sk-fake-key")
+    agent.llm = MagicMock()
+    # Mock invoke to raise exception
+    agent.llm.invoke.side_effect = Exception("Quota exceeded")
+    agent.llm_enabled = True
+    
+    # Record with a clear rule violation (extreme outlier)
+    # Schema needs mean/std for rule to trigger
+    schema = {
+        'columns': {
+            'age': {'dtype': 'int64', 'mean': 30, 'std': 5}
+        }
+    }
+    record = {'id': 1, 'age': 100}
+    
+    result = agent.validate_record(record, schema, [], {})
+    
+    # Should fall back to rules and find the outlier
+    assert result is not None
+    assert agent.llm_enabled is False  # Should disable LLM
+    assert result.is_valid is False
+    assert any(i.issue_type == 'extreme_outlier' for i in result.issues)

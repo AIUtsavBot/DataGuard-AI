@@ -124,14 +124,12 @@ class SchemaGuardianAgent:
         baseline = baseline_schema or self.baseline_schema
         
         if baseline is None:
-            # No baseline to compare against
-            return SchemaValidationReport(
-                passed=True,
-                total_issues=0,
-                issues=[],
-                schema=current_schema,
-                timestamp=datetime.now().isoformat()
-            )
+            # Create a dummy baseline to allow intrinsic checks to run
+            # We won't compare against it, but we'll run intrinsic checks below
+            baseline = {'columns': {}}
+            
+        # Intrinsic Checks (Run regardless of baseline)
+        self._perform_intrinsic_validation(current_df, current_schema)
         
         # Check for missing columns
         baseline_columns = set(baseline['columns'].keys())
@@ -254,3 +252,107 @@ class SchemaGuardianAgent:
             'details': issue.details,
             'recommended_action': issue.recommended_action
         }
+
+    def _perform_intrinsic_validation(self, df: pd.DataFrame, schema: Dict):
+        """Perform checks that don't require a baseline."""
+        row_count = schema['row_count']
+        if row_count == 0:
+            return
+
+        # 1. Check for Duplicate Rows
+        duplicate_count = df.duplicated().sum()
+        if duplicate_count > 0:
+            self.detected_issues.append(SchemaIssue(
+                type='duplicate_rows',
+                severity='medium',
+                column=None,
+                message=f'Dataset contains {duplicate_count} duplicate rows',
+                details={'duplicate_count': int(duplicate_count)},
+                recommended_action='Remove duplicate rows'
+            ))
+
+        # 2. Column-level Checks
+        for col, info in schema['columns'].items():
+            # Check for High Null Rate
+            null_pct = info['null_percentage']
+            if null_pct > 80:
+                self.detected_issues.append(SchemaIssue(
+                    type='high_null_rate',
+                    severity='high',
+                    column=col,
+                    message=f'Column "{col}" is mostly empty ({null_pct:.1f}% null)',
+                    details={'null_percentage': null_pct},
+                    recommended_action='Drop column or impute missing values'
+                ))
+            elif null_pct > 20:
+                self.detected_issues.append(SchemaIssue(
+                    type='high_null_rate',
+                    severity='medium',
+                    column=col,
+                    message=f'Column "{col}" has significant missing data ({null_pct:.1f}% null)',
+                    details={'null_percentage': null_pct},
+                    recommended_action='Impute missing values'
+                ))
+
+            # Check for Constant Columns
+            if info['unique_count'] == 1 and row_count > 1:
+                self.detected_issues.append(SchemaIssue(
+                    type='constant_column',
+                    severity='low',
+                    column=col,
+                    message=f'Column "{col}" contains only one unique value',
+                    details={'unique_count': 1},
+                    recommended_action='Verify if this column is needed'
+                ))
+
+    def _perform_intrinsic_validation(self, df: pd.DataFrame, schema: Dict):
+        """Perform checks that don't require a baseline."""
+        row_count = schema['row_count']
+        if row_count == 0:
+            return
+
+        # 1. Check for Duplicate Rows
+        duplicate_count = df.duplicated().sum()
+        if duplicate_count > 0:
+            self.detected_issues.append(SchemaIssue(
+                type='duplicate_rows',
+                severity='medium',
+                column=None,
+                message=f'Dataset contains {duplicate_count} duplicate rows',
+                details={'duplicate_count': int(duplicate_count)},
+                recommended_action='Remove duplicate rows'
+            ))
+
+        # 2. Column-level Checks
+        for col, info in schema['columns'].items():
+            # Check for High Null Rate
+            null_pct = info['null_percentage']
+            if null_pct > 80:
+                self.detected_issues.append(SchemaIssue(
+                    type='high_null_rate',
+                    severity='high',
+                    column=col,
+                    message=f'Column "{col}" is mostly empty ({null_pct:.1f}% null)',
+                    details={'null_percentage': null_pct},
+                    recommended_action='Drop column or impute missing values'
+                ))
+            elif null_pct > 20:
+                self.detected_issues.append(SchemaIssue(
+                    type='high_null_rate',
+                    severity='medium',
+                    column=col,
+                    message=f'Column "{col}" has significant missing data ({null_pct:.1f}% null)',
+                    details={'null_percentage': null_pct},
+                    recommended_action='Impute missing values'
+                ))
+
+            # Check for Constant Columns
+            if info['unique_count'] == 1 and row_count > 1:
+                self.detected_issues.append(SchemaIssue(
+                    type='constant_column',
+                    severity='low',
+                    column=col,
+                    message=f'Column "{col}" contains only one unique value',
+                    details={'unique_count': 1},
+                    recommended_action='Verify if this column is needed'
+                ))

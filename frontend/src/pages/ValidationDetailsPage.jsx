@@ -596,9 +596,11 @@ function ValidationDetailsPage() {
                                 </>
                             ) : (
                                 <Alert severity="info" icon={<Info />}>
-                                    {Object.keys(validation.drift_results || {}).length === 0
-                                        ? 'Drift detection was skipped (no baseline dataset provided for comparison).'
-                                        : 'No drift detected! Data distribution is stable.'}
+                                    {validation.is_baseline
+                                        ? 'This dataset has been marked as the BASELINE for its schema. Future uploads with the same structure will be compared against this.'
+                                        : Object.keys(validation.drift_results || {}).length === 0
+                                            ? 'Drift detection was skipped (no baseline found for this schema).'
+                                            : 'No drift detected! Data distribution is stable compared to baseline.'}
                                 </Alert>
                             )}
                         </TabPanel>
@@ -738,6 +740,18 @@ function ValidationDetailsPage() {
                                     <Alert severity="info" sx={{ mb: 2 }} icon={<Build />}>
                                         Applied {validation.repair_results.total_repairs} automatic repairs across the dataset
                                     </Alert>
+
+                                    <Box sx={{ mb: 3 }}>
+                                        <Button
+                                            variant="contained"
+                                            color="secondary"
+                                            startIcon={<Build />}
+                                            href={`http://localhost:5000/api/download/${validation.id}/repaired`}
+                                            target="_blank"
+                                        >
+                                            Download Repaired Dataset
+                                        </Button>
+                                    </Box>
 
                                     {/* Repairs by type breakdown */}
                                     <Typography variant="subtitle1" gutterBottom sx={{ mt: 2, fontWeight: 600 }}>
